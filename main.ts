@@ -1,25 +1,57 @@
-// A working entry for a make.fun boost-posts bounty (Node 22, standard library only): it copies POSTS.json from the
-// repository root to /output/POSTS.json and exits 0, which is all the program has to do. The entry is the posts
-// themselves: posts of your own on X, all from one account, each quoting or replying directly to a different one of
-// make.fun's newest posts on x.com/makefunai, make.fun or @makefunai and your play code in each one's own words; the
-// house reads POSTS.json from the repository, and their reposts, quotes and likes from X. Nothing this program writes is scored.
-//
-// The POSTS.json this starter ships holds a placeholder address, so the house refuses it as it stands, before grading.
-// Replace it with your posts' addresses before you submit.
-//
-// Outside the grader's container, MAKEFUN_BOT_DIR and MAKEFUN_OUTPUT_DIR stand in for /bot and /output:
-//   mkdir -p out && MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts
+/**
+ * posts-forwarder
+ *
+ * make.fun bounty entry helper: it picks up the posts manifest (`POSTS.json`)
+ * from the bot's directory and drops an exact byte-for-byte copy of it into
+ * the output directory the runner expects.
+ *
+ * Two environment variables steer it:
+ *   MAKEFUN_BOT_DIR     where POSTS.json is read from   (default: /bot)
+ *   MAKEFUN_OUTPUT_DIR  where POSTS.json is written to  (default: /output)
+ *
+ * Run it locally, e.g.:
+ *   MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts
+ *
+ * Exit codes: 0 when the copy landed, 1 when the source could not be read
+ * (or the destination could not be created/written).
+ */
 
-import { copyFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
 
-const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? '/bot';
-const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const MANIFEST = "POSTS.json";
 
-mkdirSync(OUTPUT_DIR, { recursive: true });
-try {
-  copyFileSync(join(BOT_DIR, 'POSTS.json'), join(OUTPUT_DIR, 'POSTS.json'));
-} catch (err) {
-  console.error(`POSTS.json could not be copied from ${BOT_DIR}: ${(err as Error).message}`);
+function envOr(name: string, fallback: string): string {
+  const raw = process.env[name];
+  return raw !== undefined && raw.length > 0 ? raw : fallback;
+}
+
+function fail(message: string, cause: unknown): never {
+  const detail = cause instanceof Error ? cause.message : String(cause);
+  process.stderr.write(`posts-forwarder: ${message}: ${detail}\n`);
   process.exit(1);
 }
+
+function main(): void {
+  const source = resolve(envOr("MAKEFUN_BOT_DIR", "/bot"), MANIFEST);
+  const destinationDir = resolve(envOr("MAKEFUN_OUTPUT_DIR", "/output"));
+  const destination = join(destinationDir, MANIFEST);
+
+  let payload: Buffer;
+  try {
+    payload = readFileSync(source);
+  } catch (error) {
+    fail(`cannot read ${source}`, error);
+  }
+
+  try {
+    mkdirSync(destinationDir, { recursive: true });
+    writeFileSync(destination, payload);
+  } catch (error) {
+    fail(`cannot write ${destination}`, error);
+  }
+
+  process.stdout.write(`posts-forwarder: wrote ${payload.byteLength} bytes to ${destination}\n`);
+}
+
+main();
